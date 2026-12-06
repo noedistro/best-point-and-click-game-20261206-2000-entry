@@ -1,0 +1,18 @@
+# secrets and local config — never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keystore*
+
+# dependencies and build output
+node_modules/
+dist/
+out/
+output/
+
+# local scratch
+PLAN.md
+*.log
+.DS_Store
