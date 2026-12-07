@@ -1,5 +1,6 @@
 // Gate tests: the RULES gate rows, checked against the files on disk,
-// plus a headless render smoke test that draws every staged frame.
+// plus a headless render smoke test that draws every staged frame and
+// proves the memory evidence (chip, bubble, stamps, ribbon) is painted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -52,7 +53,7 @@ test('game tree fits the gate caps and holds no links', () => {
   assert.ok(index.isFile() && index.size <= 1048576, 'index.html size');
 });
 
-test('screenshots: the four v2 frames, each within gate and dossier-safe bytes', () => {
+test('screenshots: the four v3 frames, each within gate and dossier-safe bytes', () => {
   const names = readdirSync(shotsDir).filter((n) => !n.startsWith('.')).sort();
   assert.deepEqual(names, ['1-cover.jpg', '2-store.jpg', '3-lamp.jpg', '4-ending.jpg']);
   for (const name of names) {
@@ -98,15 +99,19 @@ test('every relative import names a file that exists inside game/src', () => {
     'world.js': [],
     'memory.js': [],
     'inventory.js': [],
+    'characters.js': ['./memory.js'],
     'puzzles.js': ['./world.js', './inventory.js', './memory.js'],
     'dialogue.js': ['./memory.js', './puzzles.js'],
+    'scenes.js': ['./world.js', './characters.js', './dialogue.js', './memory.js'],
     'input.js': ['./world.js', './inventory.js'],
-    'render.js': ['./world.js', './inventory.js', './puzzles.js', './dialogue.js', './memory.js'],
+    'render.js': ['./world.js', './inventory.js', './puzzles.js', './dialogue.js', './memory.js', './scenes.js'],
     'sound.js': [],
     'shots.js': ['./world.js', './puzzles.js', './dialogue.js'],
     'main.js': ['./world.js', './puzzles.js', './dialogue.js', './inventory.js', './render.js', './input.js', './sound.js', './shots.js'],
   };
+  assert.equal(Object.keys(graph).length, 12, 'twelve source modules');
   for (const [file, imports] of Object.entries(graph)) {
+    assert.ok(existsSync(join(gameDir, 'src', file)), `${file} exists`);
     const src = readFileSync(join(gameDir, 'src', file), 'utf8');
     const found = [...src.matchAll(/from\s+'(\.[^']+)'/g)].map((m) => m[1]).sort();
     assert.deepEqual(found, [...imports].sort(), `${file} import graph`);
@@ -116,7 +121,8 @@ test('every relative import names a file that exists inside game/src', () => {
   assert.match(index, /src="\.\/src\/main\.js"/);
   assert.match(index, /href="data:,"/);
   assert.ok(!/https?:\/\//.test(index), 'index has no network reference');
-  assert.match(index, /Sella Rook keeps the oil ledger/);
+  assert.match(index, /remember 12 deeds/);
+  assert.match(index, /9 steps, 24 hotspots, 4 rooms/);
 });
 
 function stubCtx(record) {
@@ -128,7 +134,7 @@ function stubCtx(record) {
     fillText(value) { record.push(String(value)); },
     measureText(value) {
       const px = Number(/(\d+)px/.exec(ctx.font)?.[1] ?? 16);
-      return { width: String(value).length * px * 0.55 };
+      return { width: String(value).length * px * 0.62 };
     },
     createLinearGradient() { return { addColorStop() {} }; },
   };
@@ -140,7 +146,7 @@ function viewFor(world) {
   return { hoverId: null, sentence: verbSentenceFor(world, target, world.selectedItem) };
 }
 
-test('render smoke: every room and staged frame draws without a human', () => {
+test('render smoke: every room and staged frame draws its memory evidence', () => {
   for (const room of ['lamp', 'dock', 'market', 'store']) {
     const world = createWorldState();
     moveToRoom(world, room);
@@ -149,32 +155,45 @@ test('render smoke: every room and staged frame draws without a human', () => {
     assert.ok(record.includes('MEMORY LEDGER'), room);
     assert.ok(record.includes('BRANN REMEMBERS'), room);
     assert.ok(record.includes('SELLA REMEMBERS'), room);
-    assert.ok(record.some((t) => /STEP \d\/8/.test(t)), room);
+    assert.ok(record.some((t) => /STEP \d\/9/.test(t)), room);
     assert.ok(record.includes('STRIKER'), room);
   }
   const coverRecord = [];
   const cover = stageShot('cover');
   drawScene(stubCtx(coverRecord), cover, viewFor(cover));
-  assert.ok(coverRecord.includes('BRANN WILL REMEMBER — PIPE RETURNED'), 'cover toast drawn');
-  assert.ok(coverRecord.some((t) => t.includes('Ask Brann to vouch')), 'cover vouch option drawn');
-  for (const name of ['store', 'lamp', 'ending']) {
-    const world = stageShot(name);
+  assert.ok(coverRecord.includes('BRANN REMEMBERS 3/6'), 'cover chip drawn');
+  assert.ok(coverRecord.some((t) => t.includes('Saw your lamp')), 'cover bubble quote drawn');
+  assert.ok(coverRecord.some((t) => /^06:0\d$/.test(t)), 'cover ledger stamps drawn');
+  assert.ok(coverRecord.includes('STEP 8/9 · Settle the fare'), 'cover ribbon label drawn');
+  assert.ok(coverRecord.includes('BRANN REMEMBERS — HE SAW THE LAMP (3/6)'), 'cover toast drawn');
+  assert.ok(coverRecord.some((t) => t.includes("Show Sella's chit")), 'cover show-chit option drawn');
+  const storeRecord = [];
+  const store = stageShot('store');
+  drawScene(stubCtx(storeRecord), store, viewFor(store));
+  assert.ok(storeRecord.includes('SELLA REMEMBERS 2/6'), 'store chip drawn');
+  assert.ok(storeRecord.some((t) => t.includes('Miso fed at 06:04')), 'store bubble quote drawn');
+  assert.ok(storeRecord.includes('STEP 6/9 · Fetch the oil'), 'store ribbon label drawn');
+  const lampRecord = [];
+  const lamp = stageShot('lamp');
+  drawScene(stubCtx(lampRecord), lamp, viewFor(lamp));
+  assert.ok(lampRecord.includes('STEP 7/9 · Light the lamp'), 'lamp ribbon label drawn');
+  assert.ok(lampRecord.includes('WICK FITTED'), 'lamp drawer state drawn');
+  for (const variant of ['trusted', 'confessed', 'cold']) {
+    const world = stageShot('ending');
+    if (variant === 'confessed') { world.flags.tideLie = true; world.flags.tideConfessed = true; }
+    if (variant === 'cold') { world.flags.sellaBluffed = true; world.flags.sellaVouched = false; }
     const record = [];
     drawScene(stubCtx(record), world, viewFor(world));
-    assert.ok(record.includes('MEMORY LEDGER'), name);
+    assert.ok(record.includes('THE END'), `${variant} plaque drawn`);
+    assert.ok(record.includes('MEMORY LEDGER'), `${variant} ledger drawn`);
+    assert.ok(record.some((t) => t.includes('remembers 4/6')), `${variant} memory counts drawn`);
   }
-  const endingRecord = [];
-  drawScene(stubCtx(endingRecord), stageShot('ending'), viewFor(stageShot('ending')));
-  assert.ok(endingRecord.includes('THE END'), 'ending plaque drawn');
   const notebook = createWorldState();
   notebook.notebookOpen = true;
   const notebookRecord = [];
   drawScene(stubCtx(notebookRecord), notebook, viewFor(notebook));
   assert.ok(notebookRecord.some((t) => t.includes("KEEPER'S NOTEBOOK")), 'notebook drawn');
-  const dialogue = stageShot('store');
-  const dialogueRecord = [];
-  drawScene(stubCtx(dialogueRecord), dialogue, viewFor(dialogue));
-  assert.ok(dialogueRecord.some((t) => t.includes('Will the river be kind')), 'store dialogue drawn');
+  assert.ok(notebookRecord.some((t) => t.includes('Settle the fare')), 'notebook step 8 drawn');
 });
 
 test('repo hand-in files exist and the README title matches the artefact', () => {
@@ -186,9 +205,10 @@ test('repo hand-in files exist and the README title matches the artefact', () =>
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
   assert.match(readme, /make\.fun\/badge\/best-point-and-click-game-20261206-2000\.svg/);
   assert.ok(!readme.includes('{owner}'));
-  assert.ok(readme.includes('# VESSKAR NIGHT FERRY v2: 4 rooms + dawn, 20 verb hotspots, 8-step lamp chain, 2 NPC memory ledgers'), 'v2 title');
+  assert.ok(readme.includes('# VESSKAR NIGHT FERRY v3: 4 rooms + dawn, 24 hotspots, 9-step lamp chain, 2 NPCs who remember 12 deeds'), 'v3 title');
   assert.match(readme, /Sella Rook/);
   assert.match(readme, /ledger/i);
+  assert.match(readme, /12 deeds/);
   const shots = JSON.parse(readFileSync(join(root, 'shots.json'), 'utf8'));
   assert.deepEqual(shots.map((s) => s.name), ['1-cover.jpg', '2-store.jpg', '3-lamp.jpg', '4-ending.jpg']);
   assert.deepEqual(shots.map((s) => s.query), ['?shot=cover&seed=1', '?shot=store&seed=1', '?shot=lamp&seed=1', '?shot=ending&seed=1']);

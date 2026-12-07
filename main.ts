@@ -1,5 +1,5 @@
-// Vesskar Night Ferry v2 — hand-in program (Node 22, standard library only).
-// Copies this entry's game/ (four rooms, ten source modules) and its four
+// Vesskar Night Ferry v3 — hand-in program (Node 22, standard library only).
+// Copies this entry's game/ (four rooms, twelve source modules) and its four
 // screenshots/ into the output directory and writes dossier.json with the
 // vendored make.fun library. The output directory itself is never removed:
 // the grader mounts it as a volume, so we only create it, overwrite inside
@@ -7,6 +7,7 @@
 // directory (unshare -rm): both runs succeed and write identical bytes.
 // Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// v3 re-verified: two runs byte-identical, tmpfs-mounted output exit 0.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

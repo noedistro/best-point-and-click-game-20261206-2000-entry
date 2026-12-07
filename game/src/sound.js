@@ -1,19 +1,11 @@
-// Sound: four small synthesized tones — a click, the ferry bell, the lamp
-// catching, and the soft two-note ledger chime that marks a memory being
-// written down. WebAudio starts lazily after the first gesture and every
+// Sound: four small synthesized tones — the soft two-note ledger chime
+// that marks a deed being written down, the ferry bell, a click, and the
+// lamp catching. WebAudio starts lazily after the first gesture and every
 // call is guarded, so the game plays silently anywhere audio is missing.
 
-export function setMuted(value) {
-  muted = Boolean(value);
-  return muted;
-}
-
-export function isMuted() {
-  return muted;
-}
-
-export function playClickTone() {
-  tone(620, 0.07, 'triangle', 0.12);
+export function playLedgerTone() {
+  tone(659, 0.18, 'sine', 0.12);
+  tone(880, 0.3, 'sine', 0.12, 0.12);
 }
 
 export function playBellTone() {
@@ -22,22 +14,30 @@ export function playBellTone() {
   tone(880, 0.9, 'sine', 0.16, 0.45);
 }
 
+export function playSoundFor(name) {
+  if (name === 'bell') playBellTone();
+  else if (name === 'lamp') playLampTone();
+  else if (name === 'ledger') playLedgerTone();
+  else if (name === 'click') playClickTone();
+}
+
+export function playClickTone() {
+  tone(620, 0.07, 'triangle', 0.12);
+}
+
 export function playLampTone() {
   tone(240, 0.25, 'sawtooth', 0.05);
   tone(523, 0.5, 'sine', 0.14, 0.08);
   tone(784, 0.6, 'sine', 0.1, 0.16);
 }
 
-export function playLedgerTone() {
-  tone(659, 0.18, 'sine', 0.12);
-  tone(880, 0.3, 'sine', 0.12, 0.12);
+export function setMuted(value) {
+  muted = Boolean(value);
+  return muted;
 }
 
-export function playSoundFor(name) {
-  if (name === 'bell') playBellTone();
-  else if (name === 'lamp') playLampTone();
-  else if (name === 'ledger') playLedgerTone();
-  else if (name === 'click') playClickTone();
+export function isMuted() {
+  return muted;
 }
 
 let audioContext = null;

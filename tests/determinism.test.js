@@ -1,9 +1,9 @@
 // Determinism: main.ts twice gives identical bytes; the dossier outline
-// opens each file with the declarations that name its one clear job.
+// opens each of the twelve files with the declarations that name its job.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -39,41 +39,32 @@ test('two main.ts runs write byte-identical output', () => {
   assert.ok(statSync(join(a, 'game/index.html')).isFile());
 });
 
-test('outline simulation: each source file exports its descriptive names', () => {
+test('outline simulation: the first three declarations name each file job', () => {
   const want = {
-    'world.js': ['createWorldState', 'listHotspots'],
-    'memory.js': ['brannLedgerLines', 'sellaLedgerLines', 'recordMemory'],
-    'puzzles.js': ['applyPuzzleUse', 'PUZZLE_STEPS', 'stepHint'],
-    'inventory.js': ['inventoryItems', 'examineItem'],
-    'dialogue.js': ['brannDialogueFor', 'sellaDialogueFor', 'endingVerdict'],
-    'render.js': ['drawScene', 'drawChandlerStore', 'drawMemoryLedger'],
-    'input.js': ['hitTestHotspot', 'verbSentenceFor'],
-    'sound.js': ['playBellTone', 'playLedgerTone'],
+    'world.js': ['createWorldState', 'listHotspots', 'ROOMS'],
+    'memory.js': ['recordMemory', 'brannLedgerLines', 'brannMemoryCount'],
+    'puzzles.js': ['PUZZLE_STEPS', 'applyPuzzleUse', 'witnessLamp'],
+    'dialogue.js': ['brannDialogueFor', 'sellaDialogueFor', 'memoryQuoteFor'],
+    'inventory.js': ['inventoryItems', 'examineItem', 'notebookLines'],
+    'input.js': ['hitTestHotspot', 'verbSentenceFor', 'focusList'],
+    'render.js': ['drawScene', 'drawMemoryLedgerPanel', 'drawProgressRibbon'],
+    'scenes.js': ['drawFerryDock', 'drawChandlerStore', 'drawDawnCrossing'],
+    'characters.js': ['drawTam', 'drawBrann', 'drawSella'],
+    'sound.js': ['playLedgerTone', 'playBellTone', 'playSoundFor'],
     'shots.js': ['stageShot'],
     'main.js': ['bootGame'],
   };
   for (const [file, names] of Object.entries(want)) {
-    const src = readFileSync(join(root, 'game/src', file), 'utf8');
-    for (const n of names) assert.ok(src.includes(`export`) && src.includes(n), `${file} exports ${n}`);
+    const path = join(root, 'game/src', file);
+    assert.ok(existsSync(path), `${file} exists (v3 module)`);
+    const src = readFileSync(path, 'utf8');
+    assert.ok(src.startsWith('//'), `${file} opens with its job comment`);
+    const firstThree = src.split('\n')
+      .filter((line) => /^(export|function|const|let|class)\b/.test(line))
+      .slice(0, 3)
+      .join('\n');
+    for (const n of names) {
+      assert.ok(firstThree.includes(n), `${file} first declarations name ${n}`);
+    }
   }
-});
-
-test('outline simulation: key declarations open their files', () => {
-  const firstDeclarations = (file) => readFileSync(join(root, 'game/src', file), 'utf8')
-    .split('\n')
-    .filter((line) => /^(export|function|const|let|class)\b/.test(line))
-    .slice(0, 8)
-    .join('\n');
-  const memory = firstDeclarations('memory.js');
-  assert.ok(memory.includes('recordMemory'), 'memory opens with recordMemory');
-  assert.ok(memory.includes('brannLedgerLines'), 'memory opens with brannLedgerLines');
-  const render = firstDeclarations('render.js');
-  assert.ok(render.includes('drawScene'), 'render opens with drawScene');
-  assert.ok(render.includes('drawMemoryLedger'), 'render opens with drawMemoryLedger');
-  const dialogue = firstDeclarations('dialogue.js');
-  assert.ok(dialogue.includes('brannDialogueFor'), 'dialogue opens with brannDialogueFor');
-  assert.ok(dialogue.includes('sellaDialogueFor'), 'dialogue opens with sellaDialogueFor');
-  const puzzles = firstDeclarations('puzzles.js');
-  assert.ok(puzzles.includes('PUZZLE_STEPS'), 'puzzles opens with PUZZLE_STEPS');
-  assert.ok(puzzles.includes('applyPuzzleUse'), 'puzzles opens with applyPuzzleUse');
 });

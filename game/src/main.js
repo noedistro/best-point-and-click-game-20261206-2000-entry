@@ -8,7 +8,7 @@ import { createWorldState, restoreWorld, snapshotWorld, resetWorldState, findHot
 import { applyPuzzleUse } from './puzzles.js';
 import { brannDialogueFor, sellaDialogueFor, misoDialogueFor, chooseDialogueOption, closeDialogue } from './dialogue.js';
 import { examineItem } from './inventory.js';
-import { drawScene } from './render.js';
+import { drawScene, optionCenterY, OPTION_HIT_HALF } from './render.js';
 import { hitTestHotspot, hitTestInventory, verbSentenceFor, cycleFocus, activateFocus, clientToLogical, walkTargetFor } from './input.js';
 import { playSoundFor, setMuted, isMuted } from './sound.js';
 import { stageShot } from './shots.js';
@@ -113,8 +113,8 @@ export function bootGame(canvas, statusEl) {
     if (world.dialogue) {
       const options = world.dialogue.options;
       for (let i = 0; i < options.length; i += 1) {
-        const oy = 534 + i * 21;
-        if (y > oy - 11 && y < oy + 11 && x > 24 && x < 800) {
+        const oy = optionCenterY(i);
+        if (y > oy - OPTION_HIT_HALF && y < oy + OPTION_HIT_HALF && x > 24 && x < 800) {
           chooseAndAnnounce(i);
           return;
         }
@@ -133,7 +133,7 @@ export function bootGame(canvas, statusEl) {
       useHotspot(hotspot.id);
       return;
     }
-    if (y < 396) {
+    if (y < 400) {
       world.tamTargetX = walkTargetFor(world, null, x);
       if (instant) world.tamX = world.tamTargetX;
     }
