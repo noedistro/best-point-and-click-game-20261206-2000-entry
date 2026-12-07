@@ -1,9 +1,14 @@
-// Gate tests: the RULES gate rows, checked against the files on disk.
+// Gate tests: the RULES gate rows, checked against the files on disk,
+// plus a headless render smoke test that draws every staged frame.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createWorldState, moveToRoom } from '../game/src/world.js';
+import { drawScene } from '../game/src/render.js';
+import { stageShot } from '../game/src/shots.js';
+import { verbSentenceFor } from '../game/src/input.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const gameDir = join(root, 'game');
@@ -47,9 +52,9 @@ test('game tree fits the gate caps and holds no links', () => {
   assert.ok(index.isFile() && index.size <= 1048576, 'index.html size');
 });
 
-test('screenshots: 3-4 files, each within gate and dossier-safe bytes', () => {
+test('screenshots: the four v2 frames, each within gate and dossier-safe bytes', () => {
   const names = readdirSync(shotsDir).filter((n) => !n.startsWith('.')).sort();
-  assert.ok(names.length >= 3 && names.length <= 4, `count ${names.length}`);
+  assert.deepEqual(names, ['1-cover.jpg', '2-store.jpg', '3-lamp.jpg', '4-ending.jpg']);
   for (const name of names) {
     assert.match(name, /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/);
     const buf = readFileSync(join(shotsDir, name));
@@ -88,7 +93,91 @@ test('game source has no banned runtime features', () => {
   }
 });
 
-test('repo hand-in files exist', () => {
+test('every relative import names a file that exists inside game/src', () => {
+  const graph = {
+    'world.js': [],
+    'memory.js': [],
+    'inventory.js': [],
+    'puzzles.js': ['./world.js', './inventory.js', './memory.js'],
+    'dialogue.js': ['./memory.js', './puzzles.js'],
+    'input.js': ['./world.js', './inventory.js'],
+    'render.js': ['./world.js', './inventory.js', './puzzles.js', './dialogue.js', './memory.js'],
+    'sound.js': [],
+    'shots.js': ['./world.js', './puzzles.js', './dialogue.js'],
+    'main.js': ['./world.js', './puzzles.js', './dialogue.js', './inventory.js', './render.js', './input.js', './sound.js', './shots.js'],
+  };
+  for (const [file, imports] of Object.entries(graph)) {
+    const src = readFileSync(join(gameDir, 'src', file), 'utf8');
+    const found = [...src.matchAll(/from\s+'(\.[^']+)'/g)].map((m) => m[1]).sort();
+    assert.deepEqual(found, [...imports].sort(), `${file} import graph`);
+    for (const spec of found) assert.ok(existsSync(join(gameDir, 'src', spec.slice(2))), `${file} -> ${spec}`);
+  }
+  const index = readFileSync(join(gameDir, 'index.html'), 'utf8');
+  assert.match(index, /src="\.\/src\/main\.js"/);
+  assert.match(index, /href="data:,"/);
+  assert.ok(!/https?:\/\//.test(index), 'index has no network reference');
+  assert.match(index, /Sella Rook keeps the oil ledger/);
+});
+
+function stubCtx(record) {
+  const ctx = {
+    fillStyle: '', strokeStyle: '', font: '', textAlign: '', textBaseline: '', lineWidth: 1,
+    save() {}, restore() {}, setTransform() {},
+    fillRect() {}, strokeRect() {}, beginPath() {}, fill() {}, stroke() {},
+    arc() {}, ellipse() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, roundRect() {},
+    fillText(value) { record.push(String(value)); },
+    measureText(value) {
+      const px = Number(/(\d+)px/.exec(ctx.font)?.[1] ?? 16);
+      return { width: String(value).length * px * 0.55 };
+    },
+    createLinearGradient() { return { addColorStop() {} }; },
+  };
+  return ctx;
+}
+
+function viewFor(world) {
+  const target = world.focusId?.startsWith('hotspot:') ? world.focusId.slice(8) : null;
+  return { hoverId: null, sentence: verbSentenceFor(world, target, world.selectedItem) };
+}
+
+test('render smoke: every room and staged frame draws without a human', () => {
+  for (const room of ['lamp', 'dock', 'market', 'store']) {
+    const world = createWorldState();
+    moveToRoom(world, room);
+    const record = [];
+    drawScene(stubCtx(record), world, viewFor(world));
+    assert.ok(record.includes('MEMORY LEDGER'), room);
+    assert.ok(record.includes('BRANN REMEMBERS'), room);
+    assert.ok(record.includes('SELLA REMEMBERS'), room);
+    assert.ok(record.some((t) => /STEP \d\/8/.test(t)), room);
+    assert.ok(record.includes('STRIKER'), room);
+  }
+  const coverRecord = [];
+  const cover = stageShot('cover');
+  drawScene(stubCtx(coverRecord), cover, viewFor(cover));
+  assert.ok(coverRecord.includes('BRANN WILL REMEMBER — PIPE RETURNED'), 'cover toast drawn');
+  assert.ok(coverRecord.some((t) => t.includes('Ask Brann to vouch')), 'cover vouch option drawn');
+  for (const name of ['store', 'lamp', 'ending']) {
+    const world = stageShot(name);
+    const record = [];
+    drawScene(stubCtx(record), world, viewFor(world));
+    assert.ok(record.includes('MEMORY LEDGER'), name);
+  }
+  const endingRecord = [];
+  drawScene(stubCtx(endingRecord), stageShot('ending'), viewFor(stageShot('ending')));
+  assert.ok(endingRecord.includes('THE END'), 'ending plaque drawn');
+  const notebook = createWorldState();
+  notebook.notebookOpen = true;
+  const notebookRecord = [];
+  drawScene(stubCtx(notebookRecord), notebook, viewFor(notebook));
+  assert.ok(notebookRecord.some((t) => t.includes("KEEPER'S NOTEBOOK")), 'notebook drawn');
+  const dialogue = stageShot('store');
+  const dialogueRecord = [];
+  drawScene(stubCtx(dialogueRecord), dialogue, viewFor(dialogue));
+  assert.ok(dialogueRecord.some((t) => t.includes('Will the river be kind')), 'store dialogue drawn');
+});
+
+test('repo hand-in files exist and the README title matches the artefact', () => {
   for (const f of ['LICENSE', 'README.md', 'main.ts', 'serve.ts', 'shots.json', 'package.json', 'vendor/makefun-game.ts', '.makefun/owner.json']) {
     assert.ok(existsSync(join(root, f)), f);
   }
@@ -97,4 +186,10 @@ test('repo hand-in files exist', () => {
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
   assert.match(readme, /make\.fun\/badge\/best-point-and-click-game-20261206-2000\.svg/);
   assert.ok(!readme.includes('{owner}'));
+  assert.ok(readme.includes('# VESSKAR NIGHT FERRY v2: 4 rooms + dawn, 20 verb hotspots, 8-step lamp chain, 2 NPC memory ledgers'), 'v2 title');
+  assert.match(readme, /Sella Rook/);
+  assert.match(readme, /ledger/i);
+  const shots = JSON.parse(readFileSync(join(root, 'shots.json'), 'utf8'));
+  assert.deepEqual(shots.map((s) => s.name), ['1-cover.jpg', '2-store.jpg', '3-lamp.jpg', '4-ending.jpg']);
+  assert.deepEqual(shots.map((s) => s.query), ['?shot=cover&seed=1', '?shot=store&seed=1', '?shot=lamp&seed=1', '?shot=ending&seed=1']);
 });

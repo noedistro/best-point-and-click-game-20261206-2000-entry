@@ -1,6 +1,8 @@
 // Input: turning pointer and keyboard into verbs. Hit-testing is pure math
 // over the hotspot rects, the sentence line always names the verb and the
-// object under the cursor, and Tab focus walks the same list a mouse sees.
+// object under the cursor — including the Show sentences for Sella's
+// notebook proof and Brann's fare chit — and Tab focus walks the same
+// list a mouse sees.
 
 import { hotspotsInRoom, findHotspot } from './world.js';
 import { inventoryItems, itemDef } from './inventory.js';
@@ -30,12 +32,15 @@ export function hitTestInventory(world, x, y) {
 export function verbSentenceFor(world, hotspotId, itemId) {
   const hotspot = findHotspot(hotspotId);
   if (!hotspot) return itemId ? `Use ${itemDef(itemId)?.noun ?? 'item'} on ...` : 'Walk to ...';
-  if (hotspot.to) return `Walk to ${hotspot.noun}`;
+  if (hotspot.to) return hotspot.verb === 'Enter' ? `Enter ${hotspot.noun}` : `Walk to ${hotspot.noun}`;
   if (itemId) {
-    if (hotspot.id === 'brann' && itemId === 'pipe') return 'Give Brann\'s pipe to Old Brann';
+    if (hotspot.id === 'brann' && itemId === 'pipe') return "Give Brann's pipe to Old Brann";
+    if (hotspot.id === 'brann' && itemId === 'chit') return 'Show fare chit to Old Brann';
+    if (hotspot.id === 'sella' && itemId === 'notebook') return "Show keeper's notebook to Sella Rook";
     return `Use ${itemDef(itemId)?.noun ?? 'item'} on ${hotspot.noun}`;
   }
   if (hotspot.id === 'brann') return 'Talk to Old Brann';
+  if (hotspot.id === 'sella') return 'Talk to Sella Rook';
   if (hotspot.id === 'miso') return 'Use dried fish on Miso the cat';
   return `${hotspot.verb} ${hotspot.noun}`;
 }

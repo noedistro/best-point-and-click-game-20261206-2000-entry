@@ -1,17 +1,21 @@
-// Puzzles: the five-step lamp chain, solved from the story — a lost pipe, a
-// borrowed crank, a drawer that sticks, a cat on an oil drum, and the
-// keeper's rule that oil comes before flame. Every wrong order answers with
-// a story line that points at the right next step and changes nothing.
+// Puzzles: the eight-step lamp chain, solved from the story — a lost pipe
+// buys a crank, Sella's ledger guards the spare oil, a cat taxes the drum,
+// and the keeper's rule still says oil comes before flame. Every wrong
+// order answers with a story line that names the right next step.
 
 import { findHotspot, moveToRoom } from './world.js';
 import { holdsItem } from './inventory.js';
+import { recordMemory, sellaLedgerLines } from './memory.js';
 
 export const PUZZLE_STEPS = [
   { n: 1, name: 'Ask Brann', done: (f) => f.askedBrann },
   { n: 2, name: 'Return the pipe', done: (f) => f.pipeReturned },
   { n: 3, name: 'Raise the lamp', done: (f) => f.housingRaised && f.wickFitted },
-  { n: 4, name: 'Fetch the oil', done: (f) => f.oilFull },
-  { n: 5, name: 'Light and ring', done: (f) => f.lampLit && f.bellRung },
+  { n: 4, name: 'Meet Sella', done: (f) => f.sellaMet },
+  { n: 5, name: 'Earn the oil', done: (f) => f.oilGranted },
+  { n: 6, name: 'Fetch the oil', done: (f) => f.oilFull },
+  { n: 7, name: 'Light the lamp', done: (f) => f.lampLit },
+  { n: 8, name: 'Ring and cross', done: (f) => f.bellRung },
 ];
 
 export function currentStepIndex(world) {
@@ -25,25 +29,31 @@ export function currentStepIndex(world) {
 
 export function currentStepLabel(world) {
   const index = currentStepIndex(world);
-  if (index >= PUZZLE_STEPS.length) return 'STEP 5/5 · Dawn crossing';
+  if (index >= PUZZLE_STEPS.length) return 'STEP 8/8 · Dawn crossing';
   const step = PUZZLE_STEPS[index];
-  return `STEP ${step.n}/5 · ${step.name}`;
+  return `STEP ${step.n}/8 · ${step.name}`;
 }
 
-function say(world, speaker, text, sound = null) {
-  world.message = { speaker, text };
-  return { speaker, text, sound };
-}
-
-function refuseItem(world, itemId, hotspot) {
-  const names = { striker: 'The striker', notebook: 'The notebook', oilcan: 'The oil can', pipe: 'The pipe', crank: 'The crank', fish: 'The fish' };
-  const who = names[itemId] ?? 'That';
-  return say(world, 'TAM', `${who} does nothing for the ${hotspot.noun}. Think like a lamp-keeper, Tam.`);
+export function stepHint(world) {
+  const hints = [
+    'Goal: ask Old Brann at the Ferry Dock why the ferry waits.',
+    "Goal: find Brann's pipe in the Tide Market and return it.",
+    'Goal: raise the lamp housing and fit a wick. The drawer knocks twice.',
+    "Goal: enter the Chandler's Store in the Tide Market and meet Sella Rook.",
+    "Goal: earn Sella's oil — ask honest, show the notebook, or bring Brann's word.",
+    "Goal: feed Miso a dock fish, then fill the oil can at Sella's drum.",
+    'Goal: oil the lamp, then strike. Oil first — a dry wick only smokes.',
+    "Goal: show Sella's chit to Brann, own any lies, then ring the ferry bell.",
+  ];
+  const index = currentStepIndex(world);
+  if (index >= hints.length) return 'Goal complete. Dawn, 06:10, and the river is kind.';
+  return hints[index];
 }
 
 export function applyPuzzleUse(world, hotspotId, itemId = null) {
   const hotspot = findHotspot(hotspotId);
   if (!hotspot) return say(world, 'TAM', 'Nothing answers there.');
+  if (hotspot.room !== world.room) return say(world, 'TAM', 'Nothing answers there.');
   if (hotspot.id === 'winch' && itemId === 'crank' && !world.flags.crankHeld) {
     return say(world, 'TAM', 'The winch wants its crank, and Brann keeps the crank. A pipe might loosen his grip.');
   }
@@ -53,6 +63,7 @@ export function applyPuzzleUse(world, hotspotId, itemId = null) {
   const f = world.flags;
   if (hotspot.to) {
     moveToRoom(world, hotspot.to);
+    if (hotspot.id === 'store-door') return say(world, 'TAM', "Into the Chandler's Store, then.");
     return say(world, 'TAM', `To the ${hotspot.noun}, then.`);
   }
   switch (hotspot.id) {
@@ -63,7 +74,14 @@ export function applyPuzzleUse(world, hotspotId, itemId = null) {
         f.crankHeld = true;
         f.drawerClueKnown = true;
         f.askedBrann = true;
-        return say(world, 'BRANN', 'You found my pipe, lamp-kid. Take the crank. And knock twice on that wick drawer — she sticks.', 'click');
+        recordMemory(world, 'pipe-returned');
+        return say(world, 'BRANN', 'You found my pipe, lamp-kid. Take the crank. And knock twice on that wick drawer — she sticks.', 'ledger');
+      }
+      if (itemId === 'chit') {
+        if (f.brannChitSeen) return say(world, 'BRANN', "Seen it, lamp-kid. Sella's stamp, paid in honesty. Ring when the lamp glows.");
+        f.brannChitSeen = true;
+        recordMemory(world, 'chit-shown');
+        return say(world, 'BRANN', "Sella's stamp. Paid in honesty, says she. Fair enough, lamp-kid — 3 coppers waived.", 'ledger');
       }
       if (itemId !== null) return refuseItem(world, itemId, hotspot);
       if (!f.askedBrann) {
@@ -73,6 +91,29 @@ export function applyPuzzleUse(world, hotspotId, itemId = null) {
       if (!f.pipeReturned) return say(world, 'BRANN', 'Find my pipe first, lamp-kid. Market awning, last I saw it. Then the crank is yours.');
       if (!f.lampLit) return say(world, 'BRANN', 'Crank is yours, drawer knocks twice. Light that lamp and I row. 3 coppers, same as always.');
       return say(world, 'BRANN', 'Lamp is lit. Ring the bell, lamp-kid, and mind the fog on the way back.');
+    }
+    case 'sella': {
+      if (itemId === 'notebook') {
+        f.sellaMet = true;
+        f.sellaNotebookSeen = true;
+        recordMemory(world, 'notebook-shown');
+        return say(world, 'SELLA', "A keeper's notebook, kept honest. That is proof enough, lamp-kid. Ask for the oil.", 'ledger');
+      }
+      if (itemId === 'pipe') {
+        return say(world, 'SELLA', "That's Brann's pipe, lamp-kid. He'll want it before I want anything.");
+      }
+      if (itemId !== null) return refuseItem(world, itemId, hotspot);
+      f.sellaMet = true;
+      if (f.sellaBluffed && !f.sellaConfessed && !f.sellaVouched && !f.oilGranted) {
+        return say(world, 'SELLA', "My ledger heard a bluff, lamp-kid. Own it, or bring Brann's word. No oil till then.");
+      }
+      if (f.oilGranted) return say(world, 'SELLA', 'Oil granted, chit stamped. Mind Miso on the drum lid — she taxes strangers.');
+      return say(world, 'SELLA', 'I keep the oil ledger, lamp-kid. Lamp folk take spare oil — honest lamp folk.');
+    }
+    case 'ledger-book': {
+      if (itemId !== null) return refuseItem(world, itemId, hotspot);
+      const status = sellaLedgerLines(world).map((line) => line.text).join(' · ');
+      return say(world, 'TAM', `Sella's ledger: "SPARE OIL — FOR LAMP FOLK WHO ASK HONEST." ${status}.`);
     }
     case 'pipe': {
       if (itemId !== null) return refuseItem(world, itemId, hotspot);
@@ -91,7 +132,7 @@ export function applyPuzzleUse(world, hotspotId, itemId = null) {
       if (itemId !== null) return refuseItem(world, itemId, hotspot);
       if (f.wickFitted) return say(world, 'TAM', 'Trimmed wick, seated and ready. Oil next, then flame.');
       if (!f.drawerClueKnown) {
-        return say(world, 'TAM', 'Stuck fast. Someone who knows this room would know the trick — Brann, or the old keeper\'s shelf.');
+        return say(world, 'TAM', "Stuck fast. Someone who knows this room would know the trick — Brann, or the old keeper's shelf.");
       }
       f.wickFitted = true;
       return say(world, 'TAM', 'Knock, knock — and the drawer sighs open. A trimmed wick, fitted. Keeper E. knew her furniture.', 'click');
@@ -102,7 +143,7 @@ export function applyPuzzleUse(world, hotspotId, itemId = null) {
         f.drawerClueKnown = true;
         return say(world, 'TAM', 'Margin note, in pencil: "Knock twice. She sticks. — E." And under it: oil first, always.');
       }
-      return say(world, 'TAM', 'Lamp oil tins, spare glass, and E.\'s pencil notes. Oil first. A dry wick only smokes.');
+      return say(world, 'TAM', "Lamp oil tins, spare glass, and E.'s pencil notes. Oil first. A dry wick only smokes.");
     }
     case 'fish': {
       if (itemId !== null) return refuseItem(world, itemId, hotspot);
@@ -124,24 +165,28 @@ export function applyPuzzleUse(world, hotspotId, itemId = null) {
     }
     case 'drum': {
       if (f.oilFull) return say(world, 'TAM', 'The can is full. The drum keeps the rest for the next dark night.');
+      if (!f.oilGranted) {
+        f.sellaMet = true;
+        return say(world, 'SELLA', "My ledger first, lamp-kid. Honest, or Brann's word.");
+      }
       if (!f.misoFed) return say(world, 'TAM', 'Miso owns this lid. No cat negotiation, no oil.');
       if (itemId !== null && itemId !== 'oilcan') return refuseItem(world, itemId, hotspot);
       f.oilFull = true;
-      return say(world, 'TAM', 'Fill the can. Lamp folk\'s privilege — the sign says so: SPARE OIL — FOR LAMP FOLK.', 'click');
+      return say(world, 'TAM', "Fill the can from Sella's drum. Lamp folk's privilege, ledger-stamped.", 'click');
     }
     case 'lamp': {
       if (itemId === 'oilcan') {
         if (f.lampOiled) return say(world, 'TAM', 'Oiled already. Now the striker earns its keep.');
-        if (!f.oilFull) return say(world, 'TAM', 'Empty. The chandler keeps spare oil for lamp folk — market drum, mind the cat.');
+        if (!f.oilFull) return say(world, 'TAM', "Empty. Sella keeps spare oil in her store — market door, mind the cat.");
         if (!f.housingRaised) return say(world, 'TAM', 'The housing is still down. Raise it with the winch first, or the oil goes nowhere.');
         if (!f.wickFitted) return say(world, 'TAM', 'No wick fitted yet. The wick drawer, knock twice, then oil.');
         f.lampOiled = true;
-        return say(world, 'TAM', 'Oil first — the keeper\'s rule. The wick drinks it in. Now strike.', 'click');
+        return say(world, 'TAM', "Oil first — the keeper's rule. The wick drinks it in. Now strike.", 'click');
       }
       if (itemId === 'striker') {
         if (f.lampLit) return say(world, 'TAM', 'Lit and steady. Brann can see that from the dock.');
         if (!f.wickFitted) return say(world, 'TAM', 'Strike at what? No wick fitted yet — and oil first when there is. A dry wick only smokes.');
-        if (!f.lampOiled) return say(world, 'TAM', 'A dry wick only smokes. Oil first — keeper\'s rule.');
+        if (!f.lampOiled) return say(world, 'TAM', "A dry wick only smokes. Oil first — keeper's rule.");
         f.lampLit = true;
         return say(world, 'TAM', 'Flint, spark, flame. The harbor lamp is lit — amber across the fog.', 'lamp');
       }
@@ -150,7 +195,7 @@ export function applyPuzzleUse(world, hotspotId, itemId = null) {
       if (f.lampOiled) return say(world, 'TAM', 'Oiled and wicked. One strike of flint and Vesskar glows.');
       if (!f.housingRaised) return say(world, 'TAM', 'Dark, housing down, wick drawer shut. Crank first — and Brann holds the crank.');
       if (!f.wickFitted) return say(world, 'TAM', 'Housing up, but no wick. The drawer sticks; knock twice, if you know to.');
-      return say(world, 'TAM', 'Housing up, wick in. It wants oil now — market drum, mind the cat.');
+      return say(world, 'TAM', "Housing up, wick in. It wants oil now — Sella's store drum, mind the cat.");
     }
     case 'bell': {
       if (itemId !== null) return refuseItem(world, itemId, hotspot);
@@ -171,4 +216,18 @@ export function applyPuzzleUse(world, hotspotId, itemId = null) {
     default:
       return say(world, 'TAM', 'Nothing answers there.');
   }
+}
+
+function say(world, speaker, text, sound = null) {
+  world.message = { speaker, text };
+  return { speaker, text, sound };
+}
+
+function refuseItem(world, itemId, hotspot) {
+  const names = {
+    striker: 'The striker', notebook: 'The notebook', oilcan: 'The oil can',
+    pipe: 'The pipe', crank: 'The crank', fish: 'The fish', chit: 'The chit',
+  };
+  const who = names[itemId] ?? 'That';
+  return say(world, 'TAM', `${who} does nothing for the ${hotspot.noun}. Think like a lamp-keeper, Tam.`);
 }

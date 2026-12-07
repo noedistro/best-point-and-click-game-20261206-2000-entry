@@ -1,10 +1,12 @@
 // Main: boot the game, wire pointer and keyboard to the verb system, keep
 // Tam walking briskly, and persist progress in a corruption-proof save.
-// Shot mode (?shot=...) stages a scene deterministically and ignores saves.
+// An NPC hotspot opens its dialogue only with empty hands; with an item
+// selected the click always uses the item, so the notebook reaches Sella
+// and the chit reaches Brann exactly as the sentence line promises.
 
 import { createWorldState, restoreWorld, snapshotWorld, resetWorldState, findHotspot } from './world.js';
 import { applyPuzzleUse } from './puzzles.js';
-import { brannDialogueFor, misoDialogueFor, chooseDialogueOption, closeDialogue } from './dialogue.js';
+import { brannDialogueFor, sellaDialogueFor, misoDialogueFor, chooseDialogueOption, closeDialogue } from './dialogue.js';
 import { examineItem } from './inventory.js';
 import { drawScene } from './render.js';
 import { hitTestHotspot, hitTestInventory, verbSentenceFor, cycleFocus, activateFocus, clientToLogical, walkTargetFor } from './input.js';
@@ -49,6 +51,10 @@ export function bootGame(canvas, statusEl) {
   }
 
   function refreshSentence() {
+    if (world.flags.bellRung) {
+      view.sentence = 'Dawn crossing — click anywhere to play again';
+      return;
+    }
     const target = view.hoverId ?? (world.focusId?.startsWith('hotspot:') ? world.focusId.slice(8) : null);
     view.sentence = verbSentenceFor(world, target, world.selectedItem);
   }
@@ -57,15 +63,10 @@ export function bootGame(canvas, statusEl) {
     const hotspot = findHotspot(hotspotId);
     if (!hotspot) return;
     world.tamTargetX = walkTargetFor(world, hotspotId, world.tamX);
-    if (hotspot.id === 'brann' && world.selectedItem !== 'pipe') {
-      brannDialogueFor(world);
-      announce();
-      return;
-    }
-    if (hotspot.id === 'miso' && world.selectedItem !== 'fish') {
-      misoDialogueFor(world);
-      announce();
-      return;
+    if (world.selectedItem === null) {
+      if (hotspot.id === 'brann') { brannDialogueFor(world); announce(); persist(); return; }
+      if (hotspot.id === 'sella') { sellaDialogueFor(world); announce(); persist(); return; }
+      if (hotspot.id === 'miso') { misoDialogueFor(world); announce(); persist(); return; }
     }
     const result = applyPuzzleUse(world, hotspotId, world.selectedItem);
     if (result.sound) playSoundFor(result.sound);
@@ -88,12 +89,14 @@ export function bootGame(canvas, statusEl) {
       return;
     }
     world.selectedItem = itemId;
-    if (itemId === 'notebook') {
-      world.notebookOpen = true;
-      world.notebookOpens += 1;
-      world.selectedItem = null;
-    }
     playSoundFor('click');
+  }
+
+  function chooseAndAnnounce(index) {
+    const result = chooseDialogueOption(world, index);
+    if (result?.sound) playSoundFor(result.sound);
+    announce();
+    persist();
   }
 
   function handlePoint(x, y, instant) {
@@ -110,11 +113,9 @@ export function bootGame(canvas, statusEl) {
     if (world.dialogue) {
       const options = world.dialogue.options;
       for (let i = 0; i < options.length; i += 1) {
-        const oy = 530 + i * 26;
-        if (y > oy - 13 && y < oy + 13 && x > 24 && x < 900) {
-          chooseDialogueOption(world, i);
-          announce();
-          persist();
+        const oy = 534 + i * 21;
+        if (y > oy - 11 && y < oy + 11 && x > 24 && x < 800) {
+          chooseAndAnnounce(i);
           return;
         }
       }
@@ -166,11 +167,7 @@ export function bootGame(canvas, statusEl) {
       world.notebookOpen = false;
       world.selectedItem = null;
     } else if (event.key >= '1' && event.key <= '3') {
-      if (world.dialogue) {
-        chooseDialogueOption(world, Number(event.key) - 1);
-        announce();
-        persist();
-      }
+      if (world.dialogue) chooseAndAnnounce(Number(event.key) - 1);
     } else if (event.key === 'm' || event.key === 'M') {
       setMuted(!isMuted());
     }
